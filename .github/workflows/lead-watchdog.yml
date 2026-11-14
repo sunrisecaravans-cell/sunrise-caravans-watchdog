@@ -2,8 +2,11 @@ name: Lead Delivery Watchdog
 
 on:
   schedule:
-    # 22:00 UTC = 8:00 AM Brisbane (AEST, UTC+10)
-    - cron: '0 22 * * *'
+    # GitHub's own docs say scheduled workflows get delayed most right on the hour/half-hour,
+    # and recommend not relying on a single schedule entry. So: two runs off those marks,
+    # ~35 min apart, on a low-traffic repo - if GitHub delays one, the other still lands close to on time.
+    - cron: '53 21 * * *'  # 7:53 AM Brisbane (AEST, UTC+10)
+    - cron: '28 22 * * *'  # 8:28 AM Brisbane - backup run
   workflow_dispatch:
 
 jobs:
@@ -181,9 +184,9 @@ jobs:
                   elif props.get(col, {}).get("format", "").startswith("timestamp"):
                       row[col] = now
                   else:
-                      row[col] = "daily 8am Brisbane lead delivery check (GitHub Actions)"
-              for col, val in {"description": "Checks website leads were emailed; alerts Telegram. Runs daily 8am Brisbane via GitHub Actions.",
-                               "purpose": "Lead delivery watchdog", "schedule": "daily 22:00 UTC", "cadence": "daily",
+                      row[col] = "daily ~7:53am + ~8:28am Brisbane lead delivery check (GitHub Actions)"
+              for col, val in {"description": "Checks website leads were emailed; alerts Telegram. Runs daily ~7:53am and ~8:28am Brisbane via GitHub Actions.",
+                               "purpose": "Lead delivery watchdog", "schedule": "daily 21:53 UTC + 22:28 UTC backup", "cadence": "daily",
                                "owner": "GitHub Actions", "status": "active", "is_active": True, "active": True, "enabled": True}.items():
                   if col in props and col not in row:
                       row[col] = val
@@ -200,7 +203,7 @@ jobs:
           def fix_registration(current, defs):
               """Make sure the registry row describes THIS agent (not values copied from another row)."""
               props = defs.get("agent_registry", {}).get("properties", {})
-              want = {"cron_utc": "0 22 * * *", "local_schedule": "daily 8:00am Brisbane", "run_mode": "fresh",
+              want = {"cron_utc": "53 21 * * * + 28 22 * * * backup", "local_schedule": "daily ~7:53am Brisbane + ~8:28am backup", "run_mode": "fresh",
                       "owns": ["lead_delivery"], "reads_from": ["leads"],
                       "artifact_kind": "agent_runs", "artifact_locator": AGENT_NAME, "artifact_container": "agent_runs",
                       "expect_within_minutes": 60, "enabled": True,
