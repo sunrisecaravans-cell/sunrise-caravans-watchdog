@@ -56,11 +56,25 @@ jobs:
 
           # ---------- Telegram ----------
           def tg(method, payload):
-              r = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/{method}", json=payload, timeout=15)
-              try:
-                  return r.status_code, r.json()
-              except Exception:
-                  return r.status_code, {}
+              # Telegram sometimes has short outages (502/503). Retry those instead of
+              # treating them as a bad token.
+              import time
+              code, data = 0, {"description": "no response"}
+              for attempt in range(3):
+                  try:
+                      r = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/{method}", json=payload, timeout=15)
+                      code = r.status_code
+                      try:
+                          data = r.json()
+                      except Exception:
+                          data = {"description": r.reason}
+                  except requests.RequestException as e:
+                      code, data = 0, {"description": str(e)}
+                  if code and code < 500:
+                      break
+                  if attempt < 2:
+                      time.sleep(10)
+              return code, data
 
           def token_variants(tok):
               # Capital I and small l (and O / 0) look identical in many fonts. Try every combination.
@@ -84,6 +98,10 @@ jobs:
               if code == 200 and data.get("ok"):
                   log(f"Telegram bot token OK (bot: @{data['result'].get('username')})")
                   return True
+              if code == 0 or code >= 500:
+                  log(f"Telegram is unreachable right now ({code}: {data.get('description')}), after 3 tries. This is NOT a token problem.")
+                  problems.append(f"Telegram was unreachable ({code}), so no Telegram alert could be sent this run")
+                  return False
               log(f"Telegram rejected the stored bot token ({code}): {data.get('description')}")
               original = BOT_TOKEN
               for cand in token_variants(original):
