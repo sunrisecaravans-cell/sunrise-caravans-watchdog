@@ -1,12 +1,14 @@
 name: Lead Delivery Watchdog
 
 on:
-  schedule:
-    # GitHub's own docs say scheduled workflows get delayed most right on the hour/half-hour,
-    # and recommend not relying on a single schedule entry. So: two runs off those marks,
-    # ~35 min apart, on a low-traffic repo - if GitHub delays one, the other still lands close to on time.
-    - cron: '53 21 * * *'  # 7:53 AM Brisbane (AEST, UTC+10)
-    - cron: '28 22 * * *'  # 8:28 AM Brisbane - backup run
+  # No `schedule:` trigger here on purpose. GitHub's own schedule trigger was tested for
+  # two weeks (a single 8am slot, then two off-hour slots 7:53am/8:28am) and landed 3-6
+  # hours late every time regardless - a documented GitHub Actions platform limitation,
+  # not something fixable from this file. The actual daily trigger is now an external
+  # scheduled task (Claude Code Remote trigger trig_013rgRoyjP19DBfDHd5cztFf, 7:47am
+  # Brisbane) that calls the workflow_dispatch API below directly, bypassing GitHub's
+  # scheduler entirely. Verified 22 Nov 2026: that dispatch landed within a minute of
+  # its target while GitHub's own schedule runs on this same day were still 3-4 hours late.
   workflow_dispatch:
 
 jobs:
