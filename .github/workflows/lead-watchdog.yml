@@ -335,6 +335,51 @@ jobs:
                           problems.append(f"status endpoint failed ({status_endpoint_error}) and the "
                                           f"direct database fallback also failed: {e2}")
 
+              # STEP 1b: the sales@ inbox pipeline (most leads) never touches the website,
+              # so check the CRM directly. 90 days of history: longest normal quiet patch
+              # was ~6 days, so alert after 7 days with no new sales@ lead.
+              log("STEP 1b: Checking the sales@ inbox leads in the CRM...")
+              try:
+                  r = requests.get(f"{CRM_URL}/rest/v1/customers",
+                                   params={"select": "created_at", "source": "eq.Email - sales@",
+                                           "order": "created_at.desc", "limit": "1"},
+                                   headers=hdr(CRM_KEY), timeout=20)
+                  r.raise_for_status()
+                  rows = r.json()
+                  if not rows:
+                      problems.append("no sales@ inbox leads found in the CRM at all")
+                  else:
+                      last = datetime.fromisoformat(rows[0]["created_at"].replace("Z", "+00:00"))
+                      days = (now - last).total_seconds() / 86400
+                      log(f"Last sales@ lead in the CRM: {last:%Y-%m-%d %H:%M} UTC ({days:.1f} days ago)")
+                      if days > 7:
+                          problems.append(f"no new sales@ inbox lead for {days:.0f} days (last {last:%d %b}). "
+                                          "The email intake may have stopped - check lead-intake in Supabase")
+              except Exception as e:
+                  log(f"Could not check sales@ leads: {e}")
+                  problems.append(f"could not check sales@ leads in the CRM: {e}")
+
+              # STEP 1c: the CRM emails Steve every new lead (lead_email_alerts log).
+              # Report any that failed or were skipped in the last 26 hours.
+              log("STEP 1c: Checking the new-lead emails the CRM sent Steve...")
+              try:
+                  r = requests.get(f"{CRM_URL}/rest/v1/lead_email_alerts",
+                                   params={"select": "customer_id,outcome,detail,created_at",
+                                           "is_test": "eq.false", "created_at": f"gte.{window_start}",
+                                           "outcome": "in.(error,skipped_rate_limit,skipped_no_key)"},
+                                   headers=hdr(CRM_KEY), timeout=20)
+                  r.raise_for_status()
+                  bad = r.json()
+                  log(f"Lead emails with a problem in the last 26 hours: {len(bad)}")
+                  if bad:
+                      ids = ", ".join(f"#{b['customer_id']}" for b in bad[:10])
+                      problems.append(f"{len(bad)} new-lead email(s) to Steve did not send "
+                                      f"(CRM customers {ids}; first reason: {(bad[0].get('detail') or bad[0]['outcome'])[:150]}). "
+                                      "Those leads ARE in the CRM - open them there")
+              except Exception as e:
+                  log(f"Could not check lead emails: {e}")
+                  problems.append(f"could not check the CRM's new-lead emails: {e}")
+
               alert_ok = True
               if stuck:
                   # Real stuck leads always take priority - never let a secondary problem (e.g. the
