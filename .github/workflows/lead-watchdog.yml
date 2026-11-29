@@ -359,6 +359,27 @@ jobs:
                   log(f"Could not check sales@ leads: {e}")
                   problems.append(f"could not check sales@ leads in the CRM: {e}")
 
+              # STEP 1c: the CRM emails Steve every new lead (lead_email_alerts log).
+              # Report any that failed or were skipped in the last 26 hours.
+              log("STEP 1c: Checking the new-lead emails the CRM sent Steve...")
+              try:
+                  r = requests.get(f"{CRM_URL}/rest/v1/lead_email_alerts",
+                                   params={"select": "customer_id,outcome,detail,created_at",
+                                           "is_test": "eq.false", "created_at": f"gte.{window_start}",
+                                           "outcome": "in.(error,skipped_rate_limit,skipped_no_key)"},
+                                   headers=hdr(CRM_KEY), timeout=20)
+                  r.raise_for_status()
+                  bad = r.json()
+                  log(f"Lead emails with a problem in the last 26 hours: {len(bad)}")
+                  if bad:
+                      ids = ", ".join(f"#{b['customer_id']}" for b in bad[:10])
+                      problems.append(f"{len(bad)} new-lead email(s) to Steve did not send "
+                                      f"(CRM customers {ids}; first reason: {(bad[0].get('detail') or bad[0]['outcome'])[:150]}). "
+                                      "Those leads ARE in the CRM - open them there")
+              except Exception as e:
+                  log(f"Could not check lead emails: {e}")
+                  problems.append(f"could not check the CRM's new-lead emails: {e}")
+
               alert_ok = True
               if stuck:
                   # Real stuck leads always take priority - never let a secondary problem (e.g. the
